@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI-Generated Image Detector</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --card: #171a23;
+    --border: #2a2e3a;
+    --text: #e8e9ed;
+    --muted: #9aa0ac;
+    --accent: #6c8cff;
+    --real: #35c17f;
+    --fake: #ff5d6c;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 32px;
+    max-width: 480px;
+    width: 100%;
+  }
+  h1 {
+    font-size: 22px;
+    margin: 0 0 6px;
+  }
+  p.subtitle {
+    color: var(--muted);
+    font-size: 14px;
+    margin: 0 0 24px;
+    line-height: 1.5;
+  }
+  .dropzone {
+    border: 2px dashed var(--border);
+    border-radius: 12px;
+    padding: 32px 16px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+  }
+  .dropzone.dragover {
+    border-color: var(--accent);
+    background: rgba(108, 140, 255, 0.06);
+  }
+  .dropzone p {
+    margin: 8px 0 0;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  input[type="file"] { display: none; }
+  #preview {
+    max-width: 100%;
+    max-height: 260px;
+    border-radius: 10px;
+    margin-top: 16px;
+    display: none;
+  }
+  button {
+    width: 100%;
+    margin-top: 20px;
+    padding: 12px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent);
+    color: white;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity 0.2s;
+  }
+  button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+  #result {
+    margin-top: 20px;
+    display: none;
+    text-align: center;
+  }
+  .badge {
+    display: inline-block;
+    padding: 8px 20px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: 0.5px;
+  }
+  .badge.real { background: rgba(53, 193, 127, 0.15); color: var(--real); }
+  .badge.fake { background: rgba(255, 93, 108, 0.15); color: var(--fake); }
+  .confidence {
+    margin-top: 10px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .bar-track {
+    height: 6px;
+    background: var(--border);
+    border-radius: 999px;
+    margin-top: 12px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.5s ease;
+  }
+  .bar-fill.real { background: var(--real); }
+  .bar-fill.fake { background: var(--fake); }
+  .disclaimer {
+    margin-top: 20px;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+    text-align: center;
+  }
+  .error {
+    margin-top: 16px;
+    color: var(--fake);
+    font-size: 14px;
+    text-align: center;
+    display: none;
+  }
+  .spinner {
+    display: none;
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    margin-top: 16px;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>AI-Generated Image Detector</h1>
+    <p class="subtitle">Upload an image to check whether it's likely real or AI-generated.</p>
+
+    <div class="dropzone" id="dropzone">
+      <div>📤</div>
+      <p>Click to upload or drag an image here</p>
+    </div>
+    <input type="file" id="fileInput" accept="image/*">
+    <img id="preview" alt="preview">
+
+    <button id="submitBtn" disabled>Analyze Image</button>
+
+    <div class="spinner" id="spinner">Analyzing...</div>
+    <div class="error" id="error"></div>
+
+    <div id="result">
+      <span class="badge" id="badge"></span>
+      <div class="confidence" id="confidenceText"></div>
+      <div class="bar-track">
+        <div class="bar-fill" id="barFill" style="width: 0%"></div>
+      </div>
+    </div>
+
+    <p class="disclaimer">
+      This tool gives a probabilistic estimate, not forensic proof. Results should not be treated as definitive.
+    </p>
+  </div>
+
+<script>
+  const dropzone = document.getElementById('dropzone');
+  const fileInput = document.getElementById('fileInput');
+  const preview = document.getElementById('preview');
+  const submitBtn = document.getElementById('submitBtn');
+  const resultDiv = document.getElementById('result');
+  const badge = document.getElementById('badge');
+  const confidenceText = document.getElementById('confidenceText');
+  const barFill = document.getElementById('barFill');
+  const spinner = document.getElementById('spinner');
+  const errorDiv = document.getElementById('error');
+
+  let selectedFile = null;
+
+  dropzone.addEventListener('click', () => fileInput.click());
+
+  dropzone.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    dropzone.classList.add('dragover');
+  });
+
+  dropzone.addEventListener('dragleave', () => {
+    dropzone.classList.remove('dragover');
+  });
+
+  dropzone.addEventListener('drop', (e) => {
+    e.preventDefault();
+    dropzone.classList.remove('dragover');
+    if (e.dataTransfer.files.length) {
+      handleFile(e.dataTransfer.files[0]);
+    }
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files.length) {
+      handleFile(fileInput.files[0]);
+    }
+  });
+
+  function handleFile(file) {
+    if (!file.type.startsWith('image/')) {
+      showError('Please select a valid image file.');
+      return;
+    }
+    selectedFile = file;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      preview.src = e.target.result;
+      preview.style.display = 'block';
+    };
+    reader.readAsDataURL(file);
+    submitBtn.disabled = false;
+    resultDiv.style.display = 'none';
+    errorDiv.style.display = 'none';
+  }
+
+  function showError(msg) {
+    errorDiv.textContent = msg;
+    errorDiv.style.display = 'block';
+    resultDiv.style.display = 'none';
+  }
+
+  submitBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
+
+    submitBtn.disabled = true;
+    spinner.style.display = 'block';
+    resultDiv.style.display = 'none';
+    errorDiv.style.display = 'none';
+
+    const formData = new FormData();
+    formData.append('file', selectedFile);
+
+    try {
+      const response = await fetch('/predict', {
+        method: 'POST',
+        body: formData
+      });
+
+      if (!response.ok) {
+        throw new Error('Server returned an error');
+      }
+
+      const data = await response.json();
+      const isReal = data.label === 'REAL';
+
+      badge.textContent = isReal ? 'LIKELY REAL' : 'LIKELY AI-GENERATED';
+      badge.className = 'badge ' + (isReal ? 'real' : 'fake');
+      confidenceText.textContent = `Confidence: ${data.confidence}%`;
+      barFill.className = 'bar-fill ' + (isReal ? 'real' : 'fake');
+      barFill.style.width = data.confidence + '%';
+
+      resultDiv.style.display = 'block';
+    } catch (err) {
+      showError('Something went wrong. The server might be waking up — please try again in a moment.');
+    } finally {
+      spinner.style.display = 'none';
+      submitBtn.disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
